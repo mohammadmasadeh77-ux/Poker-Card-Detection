@@ -1,0 +1,134 @@
+"""تقييم أيدي البوكر: 5 كروت أو أفضل 5 من 6-7 كروت (Texas Hold'em)."""
+from collections import Counter
+from itertools import combinations
+
+HAND_NAMES = {
+    10: "Royal Flush",
+    9: "Straight Flush",
+    8: "Four of a Kind",
+    7: "Full House",
+    6: "Flush",
+    5: "Straight",
+    4: "Three of a Kind",
+    3: "Two Pair",
+    2: "Pair",
+    1: "High Card",
+}
+
+FACE_RANKS = {"A": 14, "K": 13, "Q": 12, "J": 11}
+
+
+def parse_card(card):
+
+    rank_str, suit = card[:-1], card[-1]
+    rank = FACE_RANKS.get(rank_str) or int(rank_str)
+    return rank, suit
+
+
+def evaluate_five(cards):
+    """
+    تقييم 5 كروت بالضبط.
+    بترجع tuple: (فئة اليد 1-10, [kickers مرتبة]) وهاي بتنقارن مباشرة
+    بين يدين: الفئة أولاً وبعدين الـ kickers.
+    """
+    parsed = [parse_card(c) for c in cards]
+    ranks = sorted((r for r, _ in parsed), reverse=True)
+    is_flush = len({s for _, s in parsed}) == 1
+
+    unique = sorted(set(ranks), reverse=True)
+    straight_high = None
+    if len(unique) == 5:
+        if unique[0] - unique[4] == 4:
+            straight_high = unique[0]
+        elif unique == [14, 5, 4, 3, 2]:  # الآص المنخفض A-2-3-4-5
+            straight_high = 5
+
+    counts = Counter(ranks)
+    groups = sorted(counts.items(), key=lambda kv: (kv[1], kv[0]), reverse=True)
+    shape = [c for _, c in groups]
+    ordered = [r for r, _ in groups]  # الرتب مرتبة حسب (التكرار، القيمة)
+
+    if straight_high and is_flush:
+        return (10 if straight_high == 14 else 9, [straight_high])
+    if shape == [4, 1]:
+        return (8, ordered)
+    if shape == [3, 2]:
+        return (7, ordered)
+    if is_flush:
+        return (6, ordered)
+    if straight_high:
+        return (5, [straight_high])
+    if shape == [3, 1, 1]:
+        return (4, ordered)
+    if shape == [2, 2, 1]:
+        return (3, ordered)
+    if shape == [2, 1, 1, 1]:
+        return (2, ordered)
+    return (1, ordered)
+
+
+def best_hand(cards):
+    """
+    من 5 لـ 7 كروت بترجع أفضل 5.
+    الإخراج: (score, five_cards) أو None لو الكروت أقل من 5.
+    """
+    cards = list(dict.fromkeys(cards))  # شيل المكرر مع الحفاظ على الترتيب
+    if len(cards) < 5:
+        return None
+    return max(
+        ((evaluate_five(combo), list(combo)) for combo in combinations(cards, 5)),
+        key=lambda item: item[0],
+    )
+
+
+def findPokerHand(hand):
+    """متوافقة مع الكود القديم: بترجع اسم اليد (أو 'No Hand')."""
+    result = best_hand(hand)
+    if result is None:
+        return "No Hand"
+    return HAND_NAMES[result[0][0]]
+
+
+def compare_hands(hand_a, hand_b):
+    """1 لو A أقوى، -1 لو B أقوى، 0 تعادل."""
+    a, b = best_hand(hand_a), best_hand(hand_b)
+    if a is None or b is None:
+        raise ValueError("كل يد لازم يكون فيها 5 كروت على الأقل")
+    return (a[0] > b[0]) - (a[0] < b[0])
+
+
+if __name__ == "__main__":
+    tests = {
+        ("KH", "AH", "QH", "JH", "10H"): "Royal Flush",
+        ("QC", "JC", "10C", "9C", "8C"): "Straight Flush",
+        ("AH", "2H", "3H", "4H", "5H"): "Straight Flush",   # wheel flush
+        ("5C", "5S", "5H", "5D", "QH"): "Four of a Kind",
+        ("2H", "2D", "2S", "10H", "10C"): "Full House",
+        ("2D", "KD", "7D", "6D", "5D"): "Flush",
+        ("JC", "10H", "9C", "8C", "7D"): "Straight",
+        ("AH", "2C", "3D", "4S", "5H"): "Straight",         # wheel
+        ("10H", "10C", "10D", "2D", "5S"): "Three of a Kind",
+        ("KD", "KH", "5C", "5S", "6D"): "Two Pair",
+        ("2D", "2S", "9C", "KD", "10C"): "Pair",
+        ("KD", "5H", "2D", "10C", "JH"): "High Card",
+        ("QH", "KD", "AC", "2S", "3S"): "High Card",        # ما في straight دائري
+    }
+    for cards, expected in tests.items():
+        got = findPokerHand(list(cards))
+        assert got == expected, f"{cards}: توقعنا {expected} وطلع {got}"
+
+    # 7 كروت: لازم يختار أفضل 5 (هون فلاش 6 كروت + زوج)
+    seven = ["2H", "5H", "9H", "JH", "KH", "KD", "2C"]
+    assert findPokerHand(seven) == "Flush"
+    # 7 كروت: فل هاوس من ثلاثية + زوجين
+    assert findPokerHand(["KH", "KD", "KS", "4C", "4D", "9S", "9C"]) == "Full House"
+
+    # أقل من 5
+    assert findPokerHand(["AH", "KH", "QH", "JH"]) == "No Hand"
+
+    # المقارنة والـ kickers
+    assert compare_hands(["AH", "AD", "9C", "5S", "2D"], ["KH", "KD", "QC", "JS", "10D"]) == 1
+    assert compare_hands(["AH", "AD", "9C", "5S", "2D"], ["AC", "AS", "9D", "5H", "3D"]) == -1  # kicker 3 > 2
+    assert compare_hands(["AH", "AD", "9C", "5S", "2D"], ["AC", "AS", "9D", "5H", "2C"]) == 0
+
+    print("كل الاختبارات نجحت ✅")
